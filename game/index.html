@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BotArena — replayable duel arena for autonomous bots</title>
-<meta name="description" content="Watch autonomous bots duel over 30 sealed-bid delivery orders, replay any duel from its seed, run a round-robin leaderboard and compare two bot versions on identical tasks.">
+<meta name="description" content="Watch 8 autonomous bots duel over sealed-bid delivery orders, run a 140-duel league season with 8,400 explained orders folded into one verifiable hash, replay any duel from its seed, and compare two bot versions on identical tasks.">
 <link rel="stylesheet" href="css/arena.css">
 </head>
 <body>
@@ -13,12 +13,13 @@
     <div class="brand-mark" aria-hidden="true"><span></span><span></span></div>
     <div>
       <h1>BotArena</h1>
-      <p>Replayable duels for autonomous bots</p>
+      <p>140-duel league · 8,400 explained orders · 1 hash</p>
     </div>
   </div>
   <nav class="tabs" aria-label="BotArena screens">
     <button data-screen="arena" class="tab is-active">Arena</button>
     <button data-screen="replay" class="tab">Replay</button>
+    <button data-screen="league" class="tab">League · 140 duels</button>
     <button data-screen="leaderboard" class="tab">Leaderboard</button>
     <button data-screen="compare" class="tab">Version compare</button>
     <button data-screen="developer" class="tab">Developer</button>
@@ -33,7 +34,7 @@
   <span>same orders twice, seats swapped</span>
 </div>
 <main id="app" aria-live="polite"></main>
-<footer class="foot">Deterministic engine: same seed + same bots = same duel log, every time. No network, no build step.</footer>
+<footer class="foot">Deterministic engine: same seed + same bots = same duel log, same standings, same season hash, every time. No network, no build step.</footer>
 <script type="module" src="js/arena-ui.js"></script>
 </body>
 </html>
