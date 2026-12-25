@@ -90,7 +90,53 @@ export const zufallFixBot = {
   },
 };
 
-export const BUILTIN_BOTS = [sprintBot, margeBot, taktikV1Bot, taktikV2Bot, zufallFixBot];
+/** Blitz: snipes small orders at cost + 1, prices big ones for margin. */
+export const blitzBot = defineBot({
+  id: 'blitz',
+  name: 'Blitz',
+  tagline: 'snipes small orders, margins the big',
+  description: 'Bids cost + 1 on orders of size 1-2 to bank cheap volume, and asks a 45% margin share on size 3-5 so big capacity is never spent thin.',
+  bid(state) {
+    if (!canBid(state)) return null;
+    const headroom = state.order.ceiling - state.cost;
+    if (state.order.size <= 2) return state.cost + 1;
+    return Math.min(state.order.ceiling, state.cost + Math.max(2, Math.round(headroom * 0.45)));
+  },
+});
+
+/** Vault: only opens for fat headroom, then bids high to protect margin. */
+export const vaultBot = defineBot({
+  id: 'vault',
+  name: 'Vault',
+  tagline: 'passes everything but fat orders',
+  description: 'Passes unless the ceiling leaves at least 8 points of headroom, then bids 70% of the way to the ceiling. Very few wins, the fattest profit per win in the arena.',
+  bid(state) {
+    if (!canBid(state)) return null;
+    const headroom = state.order.ceiling - state.cost;
+    if (headroom < 8 && state.ordersLeft > 3) return null;
+    if (state.ordersLeft <= 3) return state.cost + 1; // spend stranded capacity
+    return Math.min(state.order.ceiling, state.cost + Math.round(headroom * 0.7));
+  },
+});
+
+/** Tempo: waits out the opening, then attacks the second half of the book. */
+export const tempoBot = defineBot({
+  id: 'tempo',
+  name: 'Tempo',
+  tagline: 'patient early, aggressive late',
+  description: 'In the first third of a half it only takes dense orders (profit per unit at the ceiling of 2+); after that it bids cost + 2 on everything it can carry, so its capacity is spent where rivals are already empty.',
+  bid(state) {
+    if (!canBid(state)) return null;
+    const headroom = state.order.ceiling - state.cost;
+    if (state.ordersLeft > 19 && headroom / state.order.size < 2) return null;
+    return Math.min(state.order.ceiling, state.cost + 2);
+  },
+});
+
+export const BUILTIN_BOTS = [
+  sprintBot, margeBot, taktikV1Bot, taktikV2Bot, zufallFixBot,
+  blitzBot, vaultBot, tempoBot,
+];
 
 export function findBuiltinBot(botId) {
   return BUILTIN_BOTS.find((bot) => bot.id === botId) ?? BUILTIN_BOTS[0];

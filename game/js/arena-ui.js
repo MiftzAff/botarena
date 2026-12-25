@@ -1,8 +1,10 @@
-// BotArena screens: Arena live duel, Replay from seed, round-robin
-// Leaderboard, Version comparison, and the Developer page (bot interface +
-// JSON export/import). Every screen is driven by the pure duel engine.
+// BotArena screens: Arena live duel, Replay from seed (with hash
+// verification), the 140-duel League season, round-robin Leaderboard,
+// Version comparison, and the Developer page (bot interface + JSON
+// export/import). Every screen is driven by the pure duel engine.
 
-import { playDuel, START_CAPACITY } from './duel-engine.js';
+import { playDuel, verifyDuelReplay, START_CAPACITY } from './duel-engine.js';
+import { runLeagueSeason, verifyLeagueSeason, EXPLAIN_CATEGORIES } from './league.js';
 import { BUILTIN_BOTS, findBuiltinBot } from './builtin-bots.js';
 import { runRoundRobinLeaderboard } from './leaderboard.js';
 import { compareBotVersions } from './version-compare.js';
@@ -24,6 +26,7 @@ const state = {
   arena: { botA: 'zufall-fix', botB: 'taktik-v2', seed: '42', step: 9, playing: false, timer: null },
   replay: { botA: 'zufall-fix', botB: 'taktik-v2', seed: '42', step: 0, imported: null, notice: '' },
   leaderboard: { baseSeed: '42' },
+  league: { baseSeed: '42', notice: '' },
   compare: { versionX: 'taktik-v1', versionY: 'taktik-v2', seeds: '42, 7, 2026' },
   developer: { notice: '', customResult: '' },
 };
@@ -31,6 +34,7 @@ const state = {
 // Deterministic screenshot poses (?shot=arena|replay|leaderboard|compare).
 if (shot === 'replay') { state.screen = 'replay'; state.replay.step = 0; }
 if (shot === 'leaderboard') state.screen = 'leaderboard';
+if (shot === 'league') state.screen = 'league';
 if (shot === 'compare') state.screen = 'compare';
 if (shot === 'developer') state.screen = 'developer';
 
@@ -187,10 +191,11 @@ function renderReplay() {
       <button class="btn amber" data-action="replay-open">Open replay</button>
       ${transportHtml('replay', s.step, entries.length, false)}
       <input type="range" id="replay-slider" min="0" max="${entries.length - 1}" value="${s.step}" aria-label="Replay step">
+      <button class="btn primary" data-action="replay-verify">Verify replay hash</button>
       <button class="btn" data-action="export-log">Export log JSON</button>
       <label class="btn" style="text-transform:none;letter-spacing:0">Import log JSON<input id="replay-import" type="file" accept="application/json" hidden></label>
     </div>
-    ${s.notice ? `<div class="notice ${s.notice.startsWith('Imported') ? 'ok' : 'err'}" style="margin-bottom:11px">${esc(s.notice)}</div>` : ''}
+    ${s.notice ? `<div class="notice ${s.notice.startsWith('Imported') || s.notice.startsWith('Verified') ? 'ok' : 'err'}" style="margin-bottom:11px">${esc(s.notice)}</div>` : ''}
     <div class="duel-grid">${botCardHtml(entry, 'A')}${orderCardHtml(entry)}${botCardHtml(entry, 'B')}</div>
     <div style="margin-top:11px">${logRowsHtml(duel, s.step, 5)}</div>
     <p class="muted" style="margin:8px 2px 0;font-size:13px">Same seed + same bots always rebuild this exact log — compare the hash above with the arena's. Step through every order to see why it was won or lost.</p>`;
@@ -208,6 +213,74 @@ function renderReplay() {
     } catch (error) { s.notice = error.message; }
     render();
   };
+}
+
+
+/* ---------------- League season ---------------- */
+function renderLeague() {
+  const s = state.league;
+  const season = runLeagueSeason(BUILTIN_BOTS, s.baseSeed);
+  const formDots = (form) => `<span class="form-dots">${form.map((r) =>
+    `<span class="form-dot ${r.toLowerCase()}" title="${r}">${r}</span>`).join('')}</span>`;
+  const rows = season.rows.map((row) => `<tr>
+    <td class="rank">${row.rank}</td>
+    <td style="font-family:inherit;font-weight:850">${esc(row.name)}${row.rank === 1 ? ' 👑' : ''}</td>
+    <td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td>
+    <td class="pts">${row.leaguePoints}</td>
+    <td>${row.elo}</td>
+    <td class="${row.scoreDiff >= 0 ? 'pos' : 'neg'}">${row.scoreDiff >= 0 ? '+' : ''}${row.scoreDiff}</td>
+    <td>${row.averageScore.toFixed(1)}</td>
+    <td>${formDots(row.form)}</td>
+    <td>${esc(row.streak)}</td></tr>`).join('');
+  const explainRows = EXPLAIN_CATEGORIES.map((cat) => {
+    const n = season.explained[cat.id];
+    const pct = (100 * n / season.explainedOrders).toFixed(1);
+    return `<div class="explain-bar"><span>${esc(cat.label)}</span><b>${n.toLocaleString('en-US')} · ${pct}%</b>
+      <div class="explain-track"><div class="explain-fill" style="width:${pct}%"></div></div></div>`;
+  }).join('');
+  const lastRound = season.fixtures.filter((f) => f.round === season.rounds);
+  const resultRows = lastRound.map((f) => {
+    const a = findBuiltinBot(f.firstId).name;
+    const b = findBuiltinBot(f.secondId).name;
+    const winner = f.winnerBotId ? findBuiltinBot(f.winnerBotId).name : 'draw';
+    return `<tr><td style="font-family:inherit">${esc(a)} vs ${esc(b)}</td>
+      <td>${f.scoreFirst}–${f.scoreSecond}</td>
+      <td style="font-family:inherit">${esc(winner)}</td>
+      <td class="muted">#${esc(f.duel.hash)}</td></tr>`;
+  }).join('');
+  const upset = season.biggestUpset;
+  app.innerHTML = `
+    <div class="controls">
+      <div><h2 class="screen-title">League — one season, ${season.duelCount} duels</h2>
+      <p class="screen-sub">${season.botCount} bots · ${season.rounds}-round round-robin · 3 pts per win, 1 per draw · Elo from 1500 (K=24) · seat order alternates by round.</p></div>
+      <label style="margin-left:auto">Season seed <input class="seed-input" id="league-seed" type="text" value="${esc(s.baseSeed)}"></label>
+      <button class="btn amber" data-action="league-rerun">Run season</button>
+      <button class="btn primary" data-action="league-verify">Verify season hash</button>
+    </div>
+    ${s.notice ? `<div class="notice ${s.notice.startsWith('Verified') ? 'ok' : 'err'}" style="margin-bottom:11px">${esc(s.notice)}</div>` : ''}
+    <div class="stat-strip">
+      <div class="panel stat-card"><div class="k">Duels</div><div class="v">${season.duelCount}</div><div class="sub">28 pairs × ${season.rounds} rounds, every duel replayable from its seed</div></div>
+      <div class="panel stat-card"><div class="k">Explained orders</div><div class="v">${season.explainedOrders.toLocaleString('en-US')}</div><div class="sub">${season.ordersPerDuel} sealed-bid orders per duel, each with a plain-language why</div></div>
+      <div class="panel stat-card"><div class="k">Season hash</div><div class="v hash">#${esc(season.seasonHash)}</div><div class="sub">one hash chained over all ${season.duelCount} duel-log hashes, in fixture order</div></div>
+      <div class="panel stat-card"><div class="k">Champion</div><div class="v" style="color:var(--teal)">${esc(season.champion.name)}</div><div class="sub">${season.champion.leaguePoints} pts · Elo ${season.champion.elo} · ${season.champion.wins}W ${season.champion.draws}D ${season.champion.losses}L</div></div>
+    </div>
+    <div class="panel champion-banner"><span class="trophy">🏆</span>
+      <div><div class="who">${esc(season.champion.name)} wins the season</div>
+      <div class="muted">${season.champion.leaguePoints} league points, Elo ${season.champion.elo} (peak ${season.champion.eloPeak}), ${season.champion.ordersWon} orders won — ahead of ${esc(season.runnerUp.name)} on ${season.runnerUp.leaguePoints} pts.
+      ${upset ? `Biggest upset: ${esc(findBuiltinBot(upset.winnerBotId).name)} beat a bot rated ${Math.round(upset.eloGap)} Elo higher, ${Math.max(upset.scoreFirst, upset.scoreSecond)}–${Math.min(upset.scoreFirst, upset.scoreSecond)}.` : ''}
+      Closest duel finished ${season.closestDuel.scoreFirst}–${season.closestDuel.scoreSecond}; highest-scoring duel combined for ${season.highestScoring.combined} points.</div></div>
+    </div>
+    <div class="leader-grid">
+      <div class="panel"><h3 style="margin:0 0 6px">Standings</h3>
+        <table class="leader-table"><thead><tr><th>#</th><th>Bot</th><th>P</th><th>W</th><th>D</th><th>L</th><th>Pts</th><th>Elo</th><th>Diff</th><th>Avg</th><th>Form</th><th>Streak</th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="muted" style="font-size:13px;margin:10px 2px 0">Ties break on score difference, then average score. Form reads oldest → newest. Change the season seed and the whole table — and the season hash — replays differently; verify re-runs all ${season.duelCount} duels and compares.</p></div>
+      <div style="display:grid;gap:12px">
+        <div class="panel"><h3 style="margin:0 0 4px">Why ${season.explainedOrders.toLocaleString('en-US')} orders ended as they did</h3>${explainRows}</div>
+        <div class="panel"><h3 style="margin:0 0 6px">Final round results (round ${season.rounds})</h3>
+          <table><thead><tr><th>Fixture</th><th>Score</th><th>Winner</th><th>Duel hash</th></tr></thead><tbody>${resultRows}</tbody></table></div>
+      </div>
+    </div>`;
+  document.getElementById('league-seed').onchange = (e) => { s.baseSeed = e.target.value || '42'; s.notice = ''; render(); };
 }
 
 /* ---------------- Leaderboard ---------------- */
@@ -326,7 +399,7 @@ function renderDeveloper() {
 
 function render() {
   document.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.screen === state.screen));
-  ({ arena: renderArena, replay: renderReplay, leaderboard: renderLeaderboard, compare: renderCompare, developer: renderDeveloper })[state.screen]();
+  ({ arena: renderArena, replay: renderReplay, league: renderLeague, leaderboard: renderLeaderboard, compare: renderCompare, developer: renderDeveloper })[state.screen]();
 }
 
 function stopPlaying() {
@@ -366,6 +439,23 @@ app.addEventListener('click', async (event) => {
   if (action === 'replay-forward') replay.step = Math.min(59, replay.step + 1);
   if (action === 'replay-play') replay.step = replay.step >= 59 ? 0 : Math.min(59, replay.step + 1);
   if (action === 'leader-rerun') { /* deterministic: re-render recomputes the same table */ }
+  if (action === 'league-rerun') { state.league.notice = ''; }
+  if (action === 'league-verify') {
+    const season = runLeagueSeason(BUILTIN_BOTS, state.league.baseSeed);
+    const check = verifyLeagueSeason(season, BUILTIN_BOTS);
+    state.league.notice = check.ok
+      ? `Verified: re-ran ${check.duelsReplayed} duels (${check.explainedOrders.toLocaleString('en-US')} explained orders) from season seed ${state.league.baseSeed} — standings and season hash #${check.seasonHash} reproduce exactly, champion ${check.champion}.`
+      : 'Verification failed: the replayed season does not match.';
+  }
+  if (action === 'replay-verify') {
+    const duel = replay.imported ?? playDuel(findBuiltinBot(replay.botA), findBuiltinBot(replay.botB), replay.seed);
+    const botA = findBuiltinBot(duel.bots[0].id);
+    const botB = findBuiltinBot(duel.bots[1].id);
+    const check = verifyDuelReplay(duel, botA, botB);
+    replay.notice = check.ok
+      ? `Verified: replayed ${check.ordersReplayed} orders from seed ${duel.seed} — canonical log and hash #${check.replayedHash} match exactly.`
+      : `Verification failed: replay hash #${check.replayedHash} does not match the log hash #${check.expectedHash} (log ${check.logMatches ? 'matches' : 'differs'}).`;
+  }
   if (action === 'goto-developer') state.screen = 'developer';
   if (action === 'export-log') {
     const duel = state.screen === 'replay' && replay.imported

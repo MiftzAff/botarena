@@ -235,9 +235,8 @@ export function canonicalDuelLog(duel) {
   });
 }
 
-/** Short duel-log hash shown next to the seed (cyrb53, 12 hex chars). */
-export function hashDuelLog(duel) {
-  const text = canonicalDuelLog(duel);
+/** Short hash of any text (cyrb53, 12 hex chars) — duel logs, season chains. */
+export function hashText(text) {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
@@ -248,4 +247,28 @@ export function hashDuelLog(duel) {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return ((h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0')).slice(0, 12);
+}
+
+/** Short duel-log hash shown next to the seed. */
+export function hashDuelLog(duel) {
+  return hashText(canonicalDuelLog(duel));
+}
+
+/**
+ * Verify a duel log by replaying it: rebuild the duel from its seed and
+ * the two bots, then compare the canonical log and its hash byte for
+ * byte. A tampered bid, total or winner makes this return ok: false.
+ */
+export function verifyDuelReplay(duel, botA, botB) {
+  const replayed = playDuel(botA, botB, duel.seed);
+  const logMatches = canonicalDuelLog(replayed) === canonicalDuelLog(duel);
+  const hashMatches = replayed.hash === duel.hash;
+  return {
+    ok: logMatches && hashMatches,
+    logMatches,
+    hashMatches,
+    ordersReplayed: replayed.halves.reduce((n, half) => n + half.entries.length, 0),
+    expectedHash: duel.hash,
+    replayedHash: replayed.hash,
+  };
 }
