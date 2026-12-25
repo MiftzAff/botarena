@@ -121,12 +121,12 @@ test('capacity never goes negative and scores match the log', () => {
 test('leaderboard: both seat orders, 3/1/0 league points, average score', () => {
   assert.equal(leaguePointsFor(2, 1), 7);
   const board = runRoundRobinLeaderboard(BUILTIN_BOTS, '42');
-  assert.equal(board.matches.length, 20); // 10 pairs x 2 seat orders
+  assert.equal(board.matches.length, 56); // 8 bots: 28 pairs x 2 seat orders
   for (const row of board.rows) {
-    assert.equal(row.played, 8);
-    assert.equal(row.wins + row.draws + row.losses, 8);
+    assert.equal(row.played, 14);
+    assert.equal(row.wins + row.draws + row.losses, 14);
     assert.equal(row.leaguePoints, row.wins * 3 + row.draws);
-    assert.ok(Math.abs(row.averageScore - row.totalScore / 8) < 1e-9);
+    assert.ok(Math.abs(row.averageScore - row.totalScore / 14) < 1e-9);
   }
   const points = board.rows.map((row) => row.leaguePoints);
   assert.deepEqual(points, [...points].sort((a, b) => b - a), 'sorted by league points');
